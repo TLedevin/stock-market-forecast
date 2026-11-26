@@ -1,0 +1,25 @@
+# Data & model artifacts (stored in Azure Blob Storage, not git)
+data/
+*.parquet
+*.csv
+*.duckdb
+checkpoints/
+*.pt
+*.ckpt
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.egg-info/
+
+# Env / secrets
+.env
+*.env
+.azure_sas
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/

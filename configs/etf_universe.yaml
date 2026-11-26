@@ -1,0 +1,147 @@
+# POC universe (~15 ETF), validated against yfinance on 2026-11-26.
+# Mix of asset classes/regions, and EUR/USD listings to exercise the
+# EUR reference-currency conversion step in preprocessing.
+#
+# Each entry: yfinance ticker + static descriptive features used by the model
+# (asset_class, region, replication, currency, dist_policy, inception_date).
+# dist_policy: Acc (capitalisant) | Dist (distribuant)
+# replication: physical | synthetic
+# currency: listing/trading currency (yfinance fast_info), not necessarily
+#   the fund's base currency — used as the FX conversion source for the
+#   EUR-normalization step.
+
+etfs:
+  - ticker: CW8.PA
+    name: Amundi MSCI World
+    asset_class: equity
+    region: world
+    replication: physical
+    currency: EUR
+    dist_policy: Acc
+    inception_date: "2009-06-15"
+
+  - ticker: SPY
+    name: SPDR S&P 500 ETF Trust
+    asset_class: equity
+    region: us
+    replication: physical
+    currency: USD
+    dist_policy: Dist
+    inception_date: "1993-01-22"
+
+  - ticker: VWCE.DE
+    name: Vanguard FTSE All-World
+    asset_class: equity
+    region: world
+    replication: physical
+    currency: EUR
+    dist_policy: Acc
+    inception_date: "2019-07-23"
+
+  - ticker: EXSA.DE
+    name: iShares STOXX Europe 600
+    asset_class: equity
+    region: europe
+    replication: physical
+    currency: EUR
+    dist_policy: Dist
+    inception_date: "2004-09-27"
+
+  - ticker: IS3N.DE
+    name: iShares Core MSCI EM IMI
+    asset_class: equity
+    region: emerging
+    replication: physical
+    currency: EUR
+    dist_policy: Acc
+    inception_date: "2014-06-02"
+
+  - ticker: EWJ
+    name: iShares MSCI Japan
+    asset_class: equity
+    region: japan
+    replication: physical
+    currency: USD
+    dist_policy: Dist
+    inception_date: "1996-03-12"
+
+  - ticker: AGG
+    name: iShares Core US Aggregate Bond
+    asset_class: bond
+    region: us
+    replication: physical
+    currency: USD
+    dist_policy: Dist
+    inception_date: "2003-09-22"
+
+  - ticker: EUNA.DE
+    name: iShares Core Euro Government Bond
+    asset_class: bond
+    region: europe
+    replication: physical
+    currency: EUR
+    dist_policy: Dist
+    inception_date: "2008-09-26"
+
+  - ticker: GLD
+    name: SPDR Gold Shares
+    asset_class: commodity
+    region: global
+    replication: physical
+    currency: USD
+    dist_policy: Dist
+    inception_date: "2004-11-18"
+
+  - ticker: VNQ
+    name: Vanguard Real Estate ETF
+    asset_class: equity_reit
+    region: us
+    replication: physical
+    currency: USD
+    dist_policy: Dist
+    inception_date: "2004-09-23"
+
+  - ticker: TLT
+    name: iShares 20+ Year Treasury Bond
+    asset_class: bond
+    region: us
+    replication: physical
+    currency: USD
+    dist_policy: Dist
+    inception_date: "2002-07-22"
+
+  - ticker: QQQ
+    name: Invesco QQQ Trust
+    asset_class: equity
+    region: us
+    replication: physical
+    currency: USD
+    dist_policy: Dist
+    inception_date: "1999-03-10"
+
+  - ticker: EEM
+    name: iShares MSCI Emerging Markets
+    asset_class: equity
+    region: emerging
+    replication: physical
+    currency: USD
+    dist_policy: Dist
+    inception_date: "2003-04-07"
+
+  - ticker: IWDA.AS
+    name: iShares Core MSCI World
+    asset_class: equity
+    region: world
+    replication: physical
+    currency: EUR
+    dist_policy: Acc
+    inception_date: "2009-09-25"
+
+  - ticker: SLV
+    name: iShares Silver Trust
+    asset_class: commodity
+    region: global
+    replication: physical
+    currency: USD
+    dist_policy: Dist
+    inception_date: "2006-04-21"
