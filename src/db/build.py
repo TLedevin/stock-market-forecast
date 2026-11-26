@@ -1,25 +1,26 @@
-"""Build the local DuckDB working copy from the raw parquet files in Azure Blob Storage.
+"""Build an in-memory DuckDB database from the raw parquet files in Azure Blob Storage.
+Nothing is written to disk: the tables are rebuilt from Azure on every call.
 
-Usage:
-    uv run python -m src.db.build --db data/etf.duckdb
+    from src.db.build import build
+    con = build()
+    weekly = con.sql("SELECT * FROM prices_weekly").df()
+
+Usage (prints a per-ticker summary):
+    uv run python -m src.db.build
 """
-
-import argparse
-from pathlib import Path
 
 import duckdb
 
 from src.storage.remote import list_raw, read_raw
 
 
-def build(db_path: Path) -> None:
+def build() -> duckdb.DuckDBPyConnection:
     static_raw = read_raw("static_features.parquet")
     prices_raw = read_raw("prices_daily/*.parquet")
     fx_raw = read_raw("fx_daily/*.parquet")
     sectors_raw = read_raw("sectors/*.parquet") if list_raw("sectors/*.parquet") else None
 
-    db_path.unlink(missing_ok=True)
-    con = duckdb.connect(str(db_path))
+    con = duckdb.connect()
 
     con.execute("""
         CREATE OR REPLACE TABLE etfs AS
@@ -76,20 +77,16 @@ def build(db_path: Path) -> None:
             FROM sectors_raw
         """)
 
+    return con
+
+
+def main():
+    con = build()
     print(con.sql("""
         SELECT ticker, currency, count(*) AS weeks, min(week_start) AS first_week, max(week_start) AS last_week,
                count(*) FILTER (WHERE close_eur IS NULL) AS weeks_without_eur
         FROM prices_weekly GROUP BY ALL ORDER BY ticker
     """))
-    con.close()
-
-
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--db", default="data/etf.duckdb", type=Path)
-    args = parser.parse_args()
-    args.db.parent.mkdir(parents=True, exist_ok=True)
-    build(args.db)
 
 
 if __name__ == "__main__":

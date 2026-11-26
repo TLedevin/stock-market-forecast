@@ -17,29 +17,39 @@ Run every command from the repo root, either with `uv run python ...` or plain `
 
 ## Pipeline
 
-Raw data lives only in Azure Blob (`etf-data/raw/`); nothing raw is stored locally.
+All data lives in Azure Blob (`etf-data/raw/`); nothing is stored locally. Every step reads from Azure, so it needs network access and a filled-in `.env`.
 
 | Step | Command | Input -> output | Status |
 |---|---|---|---|
 | 1. Ingestion | `uv run python -m src.ingest.yfinance_ingest` | Yahoo Finance -> blob `raw/` | done |
-| 2. Database build | `uv run python -m src.db.build` | blob `raw/` -> `data/etf.duckdb` (local) | done |
+| 2. Database build | `from src.db.build import build` (in code) | blob `raw/` -> in-memory DuckDB | done |
 | 3. Preprocessing | — | weekly prices -> features + 1w/1m/1y targets | planned |
 | 4. Training | — | features -> model checkpoints | planned |
 | 5. Evaluation / post-processing | — | walk-forward backtest, interval calibration, forecasts | planned |
+
+`build()` downloads the raw files and returns an in-memory DuckDB connection with the cleaned tables (a few seconds for the current universe):
+
+```python
+from src.db.build import build
+con = build()
+weekly = con.sql("SELECT * FROM prices_weekly").df()
+```
+
+`uv run python -m src.db.build` does the same and prints a per-ticker summary, as a quick check.
 
 ### Fresh session (data already in Azure)
 
 ```powershell
 uv sync
-uv run python -m src.db.build
 ```
 
 ### Refresh the data
 
 ```powershell
 uv run python -m src.ingest.yfinance_ingest   # re-downloads full history for every ETF, overwrites blobs
-uv run python -m src.db.build
 ```
+
+Ingestion options: `--universe <yaml>` (default `configs/etf_universe.yaml`) and `--delay <seconds>` between Yahoo calls (default 2; keep it when the universe grows, Yahoo blocks IPs that call too fast).
 
 ### Add or remove an ETF
 
@@ -47,9 +57,9 @@ Edit `configs/etf_universe.yaml` (ticker as on Yahoo, e.g. `CW8.PA`, plus its st
 
 ## Exploration
 
-Notebooks in `notebooks/` read the parquet files straight from Azure into memory (`src.storage.remote.read_raw`). Open them in VS Code with the `.venv` kernel.
+Notebooks in `notebooks/` read the parquet files straight from Azure into memory (`src.storage.remote.read_raw`) and plot with Plotly. Open them in VS Code with the `.venv` kernel.
 
-- `01_explore_raw.ipynb`: coverage, rebased prices, weekly return stats, rolling volatility, correlations, EUR/USD, sector weights.
+- `01_explore_raw.ipynb`: coverage, rebased prices, weekly return stats, rolling volatility, pairwise correlations, EUR/USD, sector weights.
 
 ## Data
 
@@ -59,7 +69,7 @@ Notebooks in `notebooks/` read the parquet files straight from Azure into memory
 - `sectors/<ticker>.parquet`: sector weights, current snapshot only.
 - `static_features.parquet`: copy of the universe config.
 
-**DuckDB (`data/etf.duckdb`, regenerated, never committed)**
+**DuckDB (in memory, built by `src.db.build.build()`)**
 - `etfs`: one row per ETF with its static features.
 - `prices_daily`, `fx_daily`: raw data as tables.
 - `prices_weekly`: Monday-Sunday weeks, close of the last trading day, unfinished week dropped; `close_eur` uses the latest FX rate on or before that close (max 21 days old, age in `fx_lag_days`). `close_eur` is null for USD ETFs before Dec 2003 (no EUR/USD history on Yahoo).
@@ -70,8 +80,7 @@ Notebooks in `notebooks/` read the parquet files straight from Azure into memory
 ```
 configs/etf_universe.yaml    ETF universe + static features
 src/ingest/                  Yahoo Finance download -> Azure
-src/db/                      DuckDB build from Azure
+src/db/                      in-memory DuckDB build from Azure
 src/storage/remote.py        Azure Blob read/write/delete (credentials from .env)
 notebooks/                   exploration
-data/                        local DuckDB working copy (gitignored)
 ```
