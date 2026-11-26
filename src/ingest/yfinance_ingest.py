@@ -1,11 +1,15 @@
-"""Fetch weekly adjusted prices (+ sector breakdown) for the ETF universe via yfinance.
+"""Fetch daily adjusted prices, EUR FX rates and sector breakdowns for the ETF universe via yfinance.
+
+Daily bars are resampled to calendar weeks in src.db.build: Yahoo's own weekly bars are
+anchored on each ticker's first trading day, so they don't share week boundaries across tickers.
 
 Usage:
-    python -m src.ingest.yfinance_ingest --universe configs/etf_universe.yaml --out data/raw --delay 2.0
+    uv run python -m src.ingest.yfinance_ingest --universe configs/etf_universe.yaml --out data/raw --delay 2.0
 """
 
 import argparse
 import time
+from datetime import date
 from pathlib import Path
 
 import pandas as pd
@@ -18,28 +22,23 @@ def load_universe(path: str) -> list[dict]:
         return yaml.safe_load(f)["etfs"]
 
 
-def fetch_prices(ticker: str) -> pd.DataFrame:
-    hist = yf.Ticker(ticker).history(period="max", interval="1wk", auto_adjust=True)
-    hist.index.name = "date"
-    hist["ticker"] = ticker
-    return hist.reset_index()
-
-
-def fetch_fx(pair: str = "EURUSD=X") -> pd.DataFrame:
-    """Weekly FX history, e.g. 'EURUSD=X' = units of USD per 1 EUR."""
-    hist = yf.Ticker(pair).history(period="max", interval="1wk", auto_adjust=True)
-    hist.index.name = "date"
-    hist["pair"] = pair
-    return hist.reset_index()
+def fetch_daily(symbol: str) -> pd.DataFrame:
+    hist = yf.Ticker(symbol).history(period="max", interval="1d", auto_adjust=True)
+    hist = hist.reset_index().rename(columns=str.lower)
+    hist["date"] = hist["date"].dt.tz_localize(None).dt.normalize()
+    hist = hist[["date", "open", "high", "low", "close", "volume", "dividends"]]
+    hist["symbol"] = symbol
+    hist["ingested_on"] = pd.Timestamp(date.today())
+    return hist
 
 
 def fetch_sector_weights(ticker: str) -> pd.DataFrame | None:
-    funds_data = yf.Ticker(ticker).funds_data
-    sector_weightings = getattr(funds_data, "sector_weightings", None)
+    sector_weightings = getattr(yf.Ticker(ticker).funds_data, "sector_weightings", None)
     if not sector_weightings:
         return None
     df = pd.DataFrame(sector_weightings.items(), columns=["sector", "weight"])
     df["ticker"] = ticker
+    df["as_of"] = pd.Timestamp(date.today())
     return df
 
 
@@ -47,34 +46,30 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--universe", default="configs/etf_universe.yaml")
     parser.add_argument("--out", default="data/raw")
-    parser.add_argument("--delay", type=float, default=2.0, help="seconds between tickers")
+    parser.add_argument("--delay", type=float, default=2.0, help="seconds between Yahoo calls")
     args = parser.parse_args()
 
     out_dir = Path(args.out)
-    (out_dir / "prices").mkdir(parents=True, exist_ok=True)
-    (out_dir / "sectors").mkdir(parents=True, exist_ok=True)
-    (out_dir / "fx").mkdir(parents=True, exist_ok=True)
+    for sub in ("prices_daily", "fx_daily", "sectors"):
+        (out_dir / sub).mkdir(parents=True, exist_ok=True)
 
     etfs = load_universe(args.universe)
-    static_features = pd.DataFrame(etfs)
-    static_features.to_parquet(out_dir / "static_features.parquet", index=False)
+    pd.DataFrame(etfs).to_parquet(out_dir / "static_features.parquet", index=False)
 
-    # EUR is the reference currency for pooling; fetch FX for any other
-    # currency present in the universe so prices can be converted later.
-    other_currencies = {e["currency"] for e in etfs} - {"EUR"}
-    for ccy in other_currencies:
-        fx = fetch_fx(f"EUR{ccy}=X")
-        fx.to_parquet(out_dir / "fx" / f"EUR{ccy}.parquet", index=False)
-        print(f"fx EUR{ccy}: {len(fx)} weekly rows, {fx['date'].min()} -> {fx['date'].max()}")
+    # EUR is the reference currency: fetch EUR<CCY>=X (units of CCY per 1 EUR) for every other listing currency.
+    for ccy in sorted({e["currency"] for e in etfs} - {"EUR"}):
+        fx = fetch_daily(f"EUR{ccy}=X")
+        fx.to_parquet(out_dir / "fx_daily" / f"EUR{ccy}.parquet", index=False)
+        print(f"fx EUR{ccy}: {len(fx)} daily rows, {fx['date'].min().date()} -> {fx['date'].max().date()}")
         time.sleep(args.delay)
 
     for i, etf in enumerate(etfs):
         ticker = etf["ticker"]
         print(f"[{i + 1}/{len(etfs)}] {ticker}")
 
-        prices = fetch_prices(ticker)
-        prices.to_parquet(out_dir / "prices" / f"{ticker}.parquet", index=False)
-        print(f"  prices: {len(prices)} weekly rows, {prices['date'].min()} -> {prices['date'].max()}")
+        prices = fetch_daily(ticker)
+        prices.to_parquet(out_dir / "prices_daily" / f"{ticker}.parquet", index=False)
+        print(f"  prices: {len(prices)} daily rows, {prices['date'].min().date()} -> {prices['date'].max().date()}")
 
         sectors = fetch_sector_weights(ticker)
         if sectors is not None:
