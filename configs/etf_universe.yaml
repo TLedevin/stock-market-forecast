@@ -1,4 +1,4 @@
-# POC universe (~15 ETF), validated against yfinance on 2026-11-26.
+# POC universe, validated against yfinance on 2026-11-26.
 # Mix of asset classes/regions, and EUR/USD listings to exercise the
 # EUR reference-currency conversion step in preprocessing.
 #
@@ -9,6 +9,8 @@
 # currency: listing/trading currency (yfinance fast_info), not necessarily
 #   the fund's base currency — used as the FX conversion source for the
 #   EUR-normalization step.
+# start_date (optional): first usable date; earlier rows are dropped by src.db.build
+#   (for bad records in Yahoo's history; the raw data in Azure is kept as downloaded).
 
 etfs:
   - ticker: CW8.PA
@@ -145,3 +147,42 @@ etfs:
     currency: USD
     dist_policy: Dist
     inception_date: "2006-04-21"
+
+  # Long-history proxies for the PEA portfolio (DCAM -> CW8.PA, above):
+  # PAEEM -> LEM.PA, PCEU -> IMAE.AS, PUST -> SXRV.DE, PSP5 -> SP5.PA.
+  - ticker: LEM.PA
+    name: Amundi MSCI Emerging Markets Swap II
+    asset_class: equity
+    region: emerging
+    replication: synthetic
+    currency: EUR
+    dist_policy: Acc
+    inception_date: "2007-04-17"
+
+  - ticker: IMAE.AS
+    name: iShares Core MSCI Europe
+    asset_class: equity
+    region: europe
+    replication: physical
+    currency: EUR
+    dist_policy: Acc
+    inception_date: "2009-09-25"
+
+  - ticker: SXRV.DE
+    name: iShares NASDAQ 100
+    asset_class: equity
+    region: us
+    replication: physical
+    currency: EUR
+    dist_policy: Acc
+    inception_date: "2010-01-26"
+    start_date: "2010-11-01"  # Yahoo prices before this date are on a different scale (-33% jump on 2010-11-01)
+
+  - ticker: SP5.PA
+    name: Amundi Core S&P 500 Swap
+    asset_class: equity
+    region: us
+    replication: synthetic
+    currency: EUR
+    dist_policy: Dist
+    inception_date: "2010-03-26"

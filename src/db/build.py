@@ -25,15 +25,17 @@ def build() -> duckdb.DuckDBPyConnection:
     con.execute("""
         CREATE OR REPLACE TABLE etfs AS
         SELECT ticker, name, asset_class, region, replication, currency, dist_policy,
-               CAST(inception_date AS DATE) AS inception_date
+               CAST(inception_date AS DATE) AS inception_date, CAST(start_date AS DATE) AS start_date
         FROM static_raw
     """)
 
     con.execute("""
         CREATE OR REPLACE TABLE prices_daily AS
-        SELECT symbol AS ticker, CAST(date AS DATE) AS date, open, high, low, close, volume, dividends,
-               CAST(ingested_on AS DATE) AS ingested_on
-        FROM prices_raw
+        SELECT p.symbol AS ticker, CAST(p.date AS DATE) AS date, p.open, p.high, p.low, p.close, p.volume,
+               p.dividends, CAST(p.ingested_on AS DATE) AS ingested_on
+        FROM prices_raw p
+        JOIN etfs e ON e.ticker = p.symbol
+        WHERE e.start_date IS NULL OR CAST(p.date AS DATE) >= e.start_date
     """)
 
     con.execute("""

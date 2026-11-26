@@ -59,7 +59,9 @@ def main():
     args = parser.parse_args()
 
     etfs = load_universe(args.universe)
-    write_raw(pd.DataFrame(etfs), "static_features.parquet")
+    static = pd.DataFrame(etfs)
+    static["start_date"] = pd.to_datetime(static.get("start_date"))
+    write_raw(static, "static_features.parquet")
     expected = set()
 
     # EUR is the reference currency: fetch EUR<CCY>=X (units of CCY per 1 EUR) for every other listing currency.
