@@ -1,7 +1,7 @@
-"""Build the local DuckDB working copy from the raw parquet files.
+"""Build the local DuckDB working copy from the raw parquet files in Azure Blob Storage.
 
 Usage:
-    uv run python -m src.db.build --raw data/raw --db data/etf.duckdb
+    uv run python -m src.db.build --db data/etf.duckdb
 """
 
 import argparse
@@ -9,31 +9,37 @@ from pathlib import Path
 
 import duckdb
 
+from src.storage.remote import list_raw, read_raw
 
-def build(raw: Path, db_path: Path) -> None:
-    raw = raw.as_posix()
+
+def build(db_path: Path) -> None:
+    static_raw = read_raw("static_features.parquet")
+    prices_raw = read_raw("prices_daily/*.parquet")
+    fx_raw = read_raw("fx_daily/*.parquet")
+    sectors_raw = read_raw("sectors/*.parquet") if list_raw("sectors/*.parquet") else None
+
     db_path.unlink(missing_ok=True)
     con = duckdb.connect(str(db_path))
 
-    con.execute(f"""
+    con.execute("""
         CREATE OR REPLACE TABLE etfs AS
         SELECT ticker, name, asset_class, region, replication, currency, dist_policy,
                CAST(inception_date AS DATE) AS inception_date
-        FROM read_parquet('{raw}/static_features.parquet')
+        FROM static_raw
     """)
 
-    con.execute(f"""
+    con.execute("""
         CREATE OR REPLACE TABLE prices_daily AS
         SELECT symbol AS ticker, CAST(date AS DATE) AS date, open, high, low, close, volume, dividends,
                CAST(ingested_on AS DATE) AS ingested_on
-        FROM read_parquet('{raw}/prices_daily/*.parquet')
+        FROM prices_raw
     """)
 
-    con.execute(f"""
+    con.execute("""
         CREATE OR REPLACE TABLE fx_daily AS
         SELECT substr(symbol, 4, 3) AS currency, CAST(date AS DATE) AS date, close AS ccy_per_eur,
                CAST(ingested_on AS DATE) AS ingested_on
-        FROM read_parquet('{raw}/fx_daily/*.parquet')
+        FROM fx_raw
     """)
 
     # Weeks run Monday-Sunday; the weekly close is the last trading day's close. The week still in
@@ -63,12 +69,11 @@ def build(raw: Path, db_path: Path) -> None:
     """)
 
     # Current snapshot only (yfinance has no history): joining it onto past weeks leaks today's composition.
-    sector_files = list(Path(raw, "sectors").glob("*.parquet"))
-    if sector_files:
-        con.execute(f"""
+    if sectors_raw is not None:
+        con.execute("""
             CREATE OR REPLACE TABLE sector_weights AS
             SELECT ticker, sector, weight, CAST(as_of AS DATE) AS as_of
-            FROM read_parquet('{raw}/sectors/*.parquet')
+            FROM sectors_raw
         """)
 
     print(con.sql("""
@@ -81,11 +86,10 @@ def build(raw: Path, db_path: Path) -> None:
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--raw", default="data/raw", type=Path)
     parser.add_argument("--db", default="data/etf.duckdb", type=Path)
     args = parser.parse_args()
     args.db.parent.mkdir(parents=True, exist_ok=True)
-    build(args.raw, args.db)
+    build(args.db)
 
 
 if __name__ == "__main__":

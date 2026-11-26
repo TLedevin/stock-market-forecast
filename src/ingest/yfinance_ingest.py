@@ -1,20 +1,22 @@
-"""Fetch daily adjusted prices, EUR FX rates and sector breakdowns for the ETF universe via yfinance.
+"""Fetch daily adjusted prices, EUR FX rates and sector breakdowns for the ETF universe via yfinance,
+writing them directly to Azure Blob Storage under raw/.
 
 Daily bars are resampled to calendar weeks in src.db.build: Yahoo's own weekly bars are
 anchored on each ticker's first trading day, so they don't share week boundaries across tickers.
 
 Usage:
-    uv run python -m src.ingest.yfinance_ingest --universe configs/etf_universe.yaml --out data/raw --delay 2.0
+    uv run python -m src.ingest.yfinance_ingest --universe configs/etf_universe.yaml --delay 2.0
 """
 
 import argparse
 import time
 from datetime import date
-from pathlib import Path
 
 import pandas as pd
 import yaml
 import yfinance as yf
+
+from src.storage.remote import delete_raw, list_raw, write_raw
 
 
 def load_universe(path: str) -> list[dict]:
@@ -42,24 +44,30 @@ def fetch_sector_weights(ticker: str) -> pd.DataFrame | None:
     return df
 
 
+def prune(expected: set[str]) -> None:
+    """Delete raw blobs of ETFs/currencies no longer in the universe."""
+    for path in list_raw("*/*.parquet"):
+        if path not in expected:
+            delete_raw(path)
+            print(f"deleted raw/{path} (not in universe)")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--universe", default="configs/etf_universe.yaml")
-    parser.add_argument("--out", default="data/raw")
     parser.add_argument("--delay", type=float, default=2.0, help="seconds between Yahoo calls")
     args = parser.parse_args()
 
-    out_dir = Path(args.out)
-    for sub in ("prices_daily", "fx_daily", "sectors"):
-        (out_dir / sub).mkdir(parents=True, exist_ok=True)
-
     etfs = load_universe(args.universe)
-    pd.DataFrame(etfs).to_parquet(out_dir / "static_features.parquet", index=False)
+    write_raw(pd.DataFrame(etfs), "static_features.parquet")
+    expected = set()
 
     # EUR is the reference currency: fetch EUR<CCY>=X (units of CCY per 1 EUR) for every other listing currency.
     for ccy in sorted({e["currency"] for e in etfs} - {"EUR"}):
         fx = fetch_daily(f"EUR{ccy}=X")
-        fx.to_parquet(out_dir / "fx_daily" / f"EUR{ccy}.parquet", index=False)
+        path = f"fx_daily/EUR{ccy}.parquet"
+        write_raw(fx, path)
+        expected.add(path)
         print(f"fx EUR{ccy}: {len(fx)} daily rows, {fx['date'].min().date()} -> {fx['date'].max().date()}")
         time.sleep(args.delay)
 
@@ -68,18 +76,24 @@ def main():
         print(f"[{i + 1}/{len(etfs)}] {ticker}")
 
         prices = fetch_daily(ticker)
-        prices.to_parquet(out_dir / "prices_daily" / f"{ticker}.parquet", index=False)
+        path = f"prices_daily/{ticker}.parquet"
+        write_raw(prices, path)
+        expected.add(path)
         print(f"  prices: {len(prices)} daily rows, {prices['date'].min().date()} -> {prices['date'].max().date()}")
 
         sectors = fetch_sector_weights(ticker)
         if sectors is not None:
-            sectors.to_parquet(out_dir / "sectors" / f"{ticker}.parquet", index=False)
+            path = f"sectors/{ticker}.parquet"
+            write_raw(sectors, path)
+            expected.add(path)
             print(f"  sectors: {len(sectors)} rows")
         else:
             print("  sectors: none available")
 
         if i < len(etfs) - 1:
             time.sleep(args.delay)
+
+    prune(expected)
 
 
 if __name__ == "__main__":
